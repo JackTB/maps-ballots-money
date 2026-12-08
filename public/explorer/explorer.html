@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NC 2026 Voter Demographics by County</title>
+<style>
+  body { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; margin: 0; background: #f5f5f7; color: #222; }
+  header { background: #6d4aff; color: #fff; padding: 14px 24px; }
+  header h1 { margin: 0; font-size: 20px; font-weight: 600; }
+  header p { margin: 2px 0 0; font-size: 13px; opacity: .85; }
+
+  /* ---- global bar: Show + View + Measure + Add card ---- */
+  #globalbar { background: #fff; border-bottom: 1px solid #ddd; padding: 12px 24px;
+               display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-end; }
+  .ctl { display: flex; flex-direction: column; gap: 4px; }
+  .ctl label { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #666; }
+  .ctl select { padding: 6px 8px; border: 1px solid #bbb; border-radius: 6px; font-size: 14px; min-width: 150px; background: #fff; }
+  .views { display: flex; gap: 6px; }
+  .views button { padding: 7px 14px; border: 1px solid #6d4aff; background: #fff; color: #6d4aff; border-radius: 6px; cursor: pointer; font-size: 14px; }
+  .views button.active { background: #6d4aff; color: #fff; }
+  #addCardBtn { padding: 8px 16px; border: 1px dashed #6d4aff; background: #fff; color: #6d4aff;
+                border-radius: 6px; cursor: pointer; font-size: 14px; }
+  #addCardBtn:hover { background: #f0ecff; }
+  #measureCtl.dimmed { opacity: .45; }
+
+  /* ---- card grid: reflows with display width ---- */
+  #cards { display: grid; gap: 16px; padding: 16px 24px;
+           grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
+  .card { background: #fff; border: 1px solid #e2e2e8; border-radius: 10px;
+          box-shadow: 0 1px 4px rgba(0,0,0,.06); display: flex; flex-direction: column;
+          overflow: hidden; break-inside: avoid; min-width: 0; }
+  .cardhead { display: flex; align-items: center; gap: 8px; padding: 10px 14px;
+              border-bottom: 1px solid #eee; background: #fafafc; flex-wrap: wrap; }
+  .cardhead .ctitle { font-weight: 600; font-size: 14px; color: #6d4aff; flex: 0 0 auto; }
+  .cardhead select { padding: 5px 7px; border: 1px solid #bbb; border-radius: 6px; font-size: 13px; background: #fff; flex: 1 1 110px; min-width: 0; max-width: 190px; }
+  .headbtns { margin-left: auto; display: flex; gap: 4px; flex: 0 0 auto; }
+  .copyBtn { border: 1px solid #ccc; background: #fff; color: #555; font-size: 11px;
+             padding: 3px 8px; border-radius: 6px; cursor: pointer; }
+  .copyBtn:hover { background: #f0ecff; border-color: #6d4aff; color: #6d4aff; }
+  .removeBtn { border: none; background: none; color: #999;
+               font-size: 18px; line-height: 1; cursor: pointer; padding: 2px 6px; border-radius: 4px; }
+  .removeBtn:hover { color: #b00020; background: #fdecec; }
+  .cardfilters { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 14px; border-bottom: 1px solid #eee; }
+  .cardfilters select { padding: 4px 6px; border: 1px solid #ccc; border-radius: 6px; font-size: 12px; background: #fff; flex: 1 1 100px; min-width: 0; max-width: 170px; }
+  .cardstatus { padding: 6px 14px 0; font-size: 12px; color: #666; }
+  .cardout { padding: 10px 14px 14px; min-width: 0; overflow-x: auto; }
+
+  /* ---- in-card table ---- */
+  table.data { border-collapse: collapse; width: 100%; font-size: 13px; }
+  table.data th, table.data td { border: 1px solid #ddd; padding: 4px 8px; text-align: left; }
+  table.data th { background: #eee; }
+  table.data td.num, table.data th.num { text-align: right; }
+
+  /* ---- in-card horizontal bars ---- */
+  .barrow { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
+  .barlabel { width: 92px; text-align: right; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 0 auto; }
+  .bartrack { flex: 1; background: #e9e9ee; border-radius: 4px; height: 16px; min-width: 30px; }
+  .barfill { height: 100%; border-radius: 4px; background: #6d4aff; min-width: 1px; display: block; }
+  .barval { width: auto; font-size: 11px; color: #444; flex: 0 0 auto; }
+
+  /* ---- in-card pie ---- */
+  .piewrap { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: center; }
+  .piewrap canvas { max-width: 100%; height: auto; }
+  .legend { font-size: 12px; line-height: 1.7; }
+  .swatch { display: inline-block; width: 10px; height: 10px; margin-right: 5px; border-radius: 2px; vertical-align: middle; }
+
+  .note { font-size: 11px; color: #888; margin: 6px 0 0; }
+  .err { color: #b00020; padding: 16px 24px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<header>
+  <h1>NC 2026 Voter Demographics by County</h1>
+  <p>demo2026county &mdash; 42,589 county-level rows · compare counties and filters side by side</p>
+</header>
+
+<div id="globalbar">
+  <div class="ctl">
+    <label>Show (group by) &mdash; applies to all cards</label>
+    <select id="groupBy">
+      <option value="Party" selected>Party</option>
+      <option value="AgeRange">Age Range</option>
+      <option value="Gender">Gender</option>
+      <option value="Ethnicity">Ethnicity</option>
+      <option value="Race">Race</option>
+    </select>
+  </div>
+  <div class="ctl">
+    <label>View &mdash; applies to all cards</label>
+    <div class="views">
+      <button id="btnTable" class="active">Table</button>
+      <button id="btnBar">Bar chart</button>
+      <button id="btnPie">Pie chart</button>
+    </div>
+  </div>
+  <div class="ctl" id="measureCtl">
+    <label>Measure &mdash; bar &amp; pie views</label>
+    <select id="measure">
+      <option value="Registered">Registered</option>
+      <option value="Voters" selected>Voters</option>
+      <option value="TurnOut">Turn Out</option>
+    </select>
+  </div>
+  <div class="ctl">
+    <label>Cards</label>
+    <button id="addCardBtn">+ Add card</button>
+  </div>
+</div>
+
+<div id="cards"></div>
+<div id="foot" class="note" style="padding:0 24px 16px"></div>
+<script>
+"use strict";
+// ---------------------------------------------------------------------------
+// County-level comparison page. Data model — one object per row, NDJSON:
+//   {"County":..,"AgeRange":..,"Gender":..,"Ethnicity":..,"Race":..,
+//    "Party":..,"Voters":..,"Registered":..}
+//
+// Measures:
+//   Registered, Voters — summed per group.
+//   Turn Out = 100 * Voters / Registered — computed from the GROUP sums
+//   (a weighted ratio, not an average of row ratios), shown only when the
+//   group's Registered > 0.
+//
+// Table view: plain 4-column layout, one row per group value —
+//   <group by> | Voters | Registered | Turn Out
+//   (column order matches the user's example). No total row.
+//
+// Structure:
+//   - Global controls: "Show" (group by), View, and Measure apply to all
+//     cards. The Table view always shows all three measures, so the
+//     Measure picker only affects bar/pie (dimmed while Table is active).
+//   - Each card owns its own geographic scope (county) and classification
+//     filters; "Copy ⧉" copies the FILTERS ONLY (never county) to the
+//     other cards.
+//   - Cards live in a CSS grid (repeat(auto-fill, minmax(340px, 1fr))), so
+//     they resize and reflow purely with viewport width.
+//   - Values are sorted by the group-by value (numeric-aware, so
+//     "18-25" < "26-40" < "66+"), not by count.
+//
+// MAP PLAN (future): add "Map" as a fourth global view button and a
+// renderMap(cardEl, state) function. Since each card's aggregation yields
+// {key -> {reg, vot}} for one scoped subset, a choropleth per card only
+// needs group rows by County AND the groupBy field (keyed county + "|"
+// + value) joined to a NC counties GeoJSON by name/FIPS. With a card
+// scoped to one county, the map would instead shade by category — nothing
+// in aggregate()/renderCard() needs to change.
+// ---------------------------------------------------------------------------
+
+const CLASS_FIELDS = ["Party", "AgeRange", "Gender", "Ethnicity", "Race"];
+const LABELS = { Party:"Party", AgeRange:"Age Range", Gender:"Gender",
+                 Ethnicity:"Ethnicity", Race:"Race", County:"County",
+                 Registered:"Registered", Voters:"Voters", TurnOut:"Turn Out" };
+let ROWS = [];
+let view = "table";
+let cardSeq = 0;
+
+const $ = id => document.getElementById(id);
+const COUNTIES = () => distinctSorted("County");
+
+async function loadData() {
+  const r = await fetch("demo2026county.ndjson", { cache: "no-store" });
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  ROWS = parseNdjson(await r.text());
+  const reg = ROWS.reduce((s, r) => s + (r.Registered || 0), 0);
+  const vot = ROWS.reduce((s, r) => s + r.Voters, 0);
+  $("foot").textContent = ROWS.length.toLocaleString() + " rows loaded · " +
+    reg.toLocaleString() + " registered · " + vot.toLocaleString() + " voters (" +
+    (reg ? (100 * vot / reg).toFixed(1) : "?") + "% turn out overall)";
+  bindGlobalControls();
+  addCard(); // start with one card
+}
+
+function parseNdjson(text) {
+  const out = []; let bad = 0;
+  for (const line of text.replace(/^\uFEFF/, "").split("\n")) {
+    const s = line.trim();
+    if (!s) continue;
+    if (s.startsWith("{")) {
+      try { out.push(JSON.parse(s)); } catch (e) { bad++; }
+    } else bad++;
+  }
+  if (bad) console.warn("Skipped " + bad + " unparsable line(s)");
+  if (!out.length) throw new Error("no parsable rows in demo2026county.ndjson");
+  return out;
+}
+
+function distinctSorted(field) {
+  const s = new Set();
+  for (const r of ROWS) if (r[field] != null) s.add(r[field]);
+  return [...s].sort(byValue);
+}
+
+/* alphabetical, numeric-aware: "18-25" < "26-40" < "66+" */
+function byValue(a, b) {
+  return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
+}
+
+/* ---------------- global controls ---------------- */
+
+function bindGlobalControls() {
+  $("groupBy").addEventListener("change", renderAllCards);
+  $("measure").addEventListener("change", renderAllCards);
+  $("btnTable").onclick = () => setView("table");
+  $("btnBar").onclick   = () => setView("bar");
+  $("btnPie").onclick   = () => setView("pie");
+  $("addCardBtn").onclick = () => addCard();
+}
+
+function setView(v) {
+  view = v;
+  for (const b of ["btnTable","btnBar","btnPie"]) $(b).classList.remove("active");
+  $({table:"btnTable", bar:"btnBar", pie:"btnPie"}[v]).classList.add("active");
+  // measure picker is irrelevant in the table view (it shows all three)
+  $("measureCtl").classList.toggle("dimmed", view === "table");
+  renderAllCards();
+}
+
+function renderAllCards() {
+  for (const el of document.querySelectorAll(".card")) renderCard(el);
+}
+
+/* ---------------- cards ---------------- */
+
+function addCard(copyFrom) {
+  cardSeq++;
+  const state = {
+    county: "",
+    filters: {}
+  };
+  if (copyFrom) {
+    state.county = copyFrom.state.county;
+    state.filters = { ...copyFrom.state.filters };
+  }
+
+  const card = document.createElement("div");
+  card.className = "card";
+  card.state = state;
+
+  const head = document.createElement("div");
+  head.className = "cardhead";
+  const title = document.createElement("span");
+  title.className = "ctitle";
+  title.textContent = "#" + cardSeq;
+  const countySel = document.createElement("select");
+  countySel.innerHTML = '<option value="">(All counties)</option>' +
+    COUNTIES().map(c => '<option>' + esc(c) + '</option>').join("");
+  countySel.value = state.county;
+  countySel.addEventListener("change", () => { state.county = countySel.value; renderCard(card); });
+
+  const btns = document.createElement("span");
+  btns.className = "headbtns";
+  const cp = document.createElement("button");
+  cp.className = "copyBtn";
+  cp.title = "Copy this card's filters (not county) to all other cards";
+  cp.textContent = "Copy ⧉";
+  cp.onclick = () => copyToOthers(card);
+  const rm = document.createElement("button");
+  rm.className = "removeBtn";
+  rm.title = "Remove card";
+  rm.textContent = "✕";
+  rm.onclick = () => {
+    card.remove();
+    if (!document.querySelector(".card")) addCard(); // never leave an empty grid
+  };
+  btns.append(cp, rm);
+  head.append(title, countySel, btns);
+
+  const fltRow = document.createElement("div");
+  fltRow.className = "cardfilters";
+  for (const f of CLASS_FIELDS) {
+    const sel = document.createElement("select");
+    sel.title = "Filter " + LABELS[f];
+    sel.innerHTML = '<option value="">' + LABELS[f] + ": all</option>" +
+      distinctSorted(f).map(v => '<option>' + esc(v) + '</option>').join("");
+    sel.value = state.filters[f] || "";
+    sel.addEventListener("change", () => {
+      if (sel.value) state.filters[f] = sel.value; else delete state.filters[f];
+      renderCard(card);
+    });
+    fltRow.append(sel);
+  }
+
+  const status = document.createElement("div");
+  status.className = "cardstatus";
+  const out = document.createElement("div");
+  out.className = "cardout";
+
+  card.append(head, fltRow, status, out);
+  $("cards").append(card);
+  renderCard(card);
+  return card;
+}
+
+/* copy this card's FILTERS (county is NOT copied) to every other card */
+function copyToOthers(srcCard) {
+  const src = srcCard.state;
+  let n = 0;
+  for (const el of document.querySelectorAll(".card")) {
+    if (el === srcCard) continue;
+    el.state.filters = { ...src.filters };
+    syncCardControls(el); // move the visible dropdowns to match
+    renderCard(el);
+    n++;
+  }
+  flashConfirmation(srcCard, n);
+}
+
+/* set a card's dropdowns to reflect its (possibly copied) state */
+function syncCardControls(card) {
+  // classification filters only — the county dropdown stays as-is
+  card.querySelectorAll(".cardfilters select").forEach((sel, i) => {
+    sel.value = card.state.filters[CLASS_FIELDS[i]] || "";
+  });
+}
+
+/* brief visual confirmation on the source card's Copy button */
+function flashConfirmation(srcCard, n) {
+  const btn = srcCard.querySelector(".copyBtn");
+  if (!btn) return;
+  const old = btn.textContent;
+  btn.textContent = n ? "Copied to " + n : "No other cards";
+  btn.disabled = true;
+  setTimeout(() => { btn.textContent = old; btn.disabled = false; }, 1200);
+}
+
+/* ---------------- aggregation ---------------- */
+
+/* rows: [key, {reg, vot}] pairs sorted by group value */
+function aggregate(state) {
+  const fld = $("groupBy").value;
+  const totals = new Map();
+  let sumReg = 0, sumVot = 0, exReg = 0, exVot = 0;
+  for (const r of ROWS) {
+    const reg = r.Registered || 0, vot = r.Voters || 0;
+    sumReg += reg; sumVot += vot;
+    if (state.county && r.County !== state.county) { exReg += reg; exVot += vot; continue; }
+    let ok = true;
+    for (const f in state.filters) if (r[f] !== state.filters[f]) { ok = false; break; }
+    if (!ok) { exReg += reg; exVot += vot; continue; }
+    if (r[fld] == null) { exReg += reg; exVot += vot; continue; } // rollup/NULL row
+    let t = totals.get(r[fld]);
+    if (!t) { t = { reg: 0, vot: 0 }; totals.set(r[fld], t); }
+    t.reg += reg; t.vot += vot;
+  }
+  // sort by the group-by VALUE (alphabetical, numeric-aware), not by count
+  const rows = [...totals.entries()].sort((a, b) => byValue(a[0], b[0]));
+  return { rows, field: fld,
+           reg: sumReg - exReg, vot: sumVot - exVot };
+}
+
+/* the selected chart measure for a group's accumulators {reg, vot} */
+function measureValue(m, t) {
+  if (m === "Registered") return t.reg;
+  if (m === "TurnOut")    return t.reg ? 100 * t.vot / t.reg : null; // null when reg == 0
+  return t.vot; // Voters
+}
+
+function pct(v, base) {
+  return base ? (100 * v / base).toFixed(1) : "?";
+}
+
+/* ---------------- per-card rendering ---------------- */
+
+const PALETTE = ["#6d4aff","#3aa0ff","#f5a623","#e0433c","#43b97f","#9b59b6","#17a2a2","#777","#c2185b","#8d6e63","#546e7a","#c0ca33"];
+
+function renderCard(card) {
+  const state = card.state;
+  const out = card.querySelector(".cardout");
+  const status = card.querySelector(".cardstatus");
+  out.innerHTML = "";
+
+  const { rows, field, reg, vot } = aggregate(state);
+  const where = state.county ? state.county + " County" : "All counties";
+  const fltTxt = Object.keys(state.filters).map(f => LABELS[f] + "=" + state.filters[f]).join(", ");
+  status.textContent = where + (fltTxt ? " · " + fltTxt : "") + " — " +
+    reg.toLocaleString() + " registered · " + vot.toLocaleString() + " voters · " +
+    pct(vot, reg) + "% turn out";
+
+  if (view === "table") renderTable(out, rows, field);
+  else if (view === "bar") renderBar(out, rows);
+  else renderPie(out, rows);
+}
+
+/* Plain table, one row per group value:
+     <group by> | Voters | Registered | Turn Out
+   Turn Out = 100 * group Voters / group Registered, "—" when Registered is 0. */
+function renderTable(out, rows, field) {
+  const t = document.createElement("table");
+  t.className = "data";
+  let html = "<tr><th>" + LABELS[field] + "</th>" +
+    "<th class='num'>Voters</th>" +
+    "<th class='num'>Registered</th>" +
+    "<th class='num'>Turn Out</th></tr>";
+  for (const [k, v] of rows)
+    html += "<tr><td>" + esc(k) + "</td>" +
+      "<td class='num'>" + v.vot.toLocaleString() + "</td>" +
+      "<td class='num'>" + v.reg.toLocaleString() + "</td>" +
+      "<td class='num'>" + (v.reg ? (100 * v.vot / v.reg).toFixed(1) + "%" : "—") + "</td></tr>";
+  t.innerHTML = html;
+  out.append(t);
+}
+
+function renderBar(out, rows) {
+  const m = $("measure").value;
+  const vals = rows.map(r => measureValue(m, r[1])).filter(v => v != null);
+  const max = vals.length ? Math.max(...vals) : 1;
+  const wrap = document.createDocumentFragment();
+  for (const [k, t] of rows) { // all values, in group-value order
+    const v = measureValue(m, t);
+    const d = document.createElement("div");
+    d.className = "barrow";
+    d.innerHTML = '<span class="barlabel" title="' + esc(k) + '">' + esc(k) +
+      '</span><span class="bartrack"><span class="barfill" style="width:' +
+      (v == null ? 0 : (100 * v / max).toFixed(1)) + '%"></span></span><span class="barval">' +
+      (v == null ? "—" : fmtMeasure(m, v)) + '</span>';
+    wrap.append(d);
+  }
+  out.append(wrap);
+  if (!vals.length) out.append(noteEl("No data for this combination."));
+}
+
+function renderPie(out, rows) {
+  const m = $("measure").value;
+  // slices drawn in group-value order; if there are more than 9 values,
+  // the SMALLEST ones (by the chosen measure) are lumped into "(others)"
+  let data;
+  if (rows.length <= 9) {
+    data = rows.map(([k, t]) => [k, measureValue(m, t)]).filter(d => d[1] != null);
+  } else {
+    const keyed = rows.map(([k, t]) => ({ k, v: measureValue(m, t) }))
+                     .filter(d => d.v != null);
+    const bySmallest = keyed.slice().sort((a, b) => a.v - b.v);
+    const dropped = new Set(bySmallest.slice(keyed.length - 8).map(d => d.k));
+    const rest = keyed.filter(d => dropped.has(d.k)).reduce((s, d) => s + d.v, 0);
+    data = keyed.filter(d => !dropped.has(d.k)).map(d => [d.k, d.v])
+                .concat([["(others)", rest]]);
+  }
+  const grand = data.reduce((s, d) => s + d[1], 0) || 1;
+
+  const wrap = document.createElement("div");
+  wrap.className = "piewrap";
+  const cv = document.createElement("canvas");
+  cv.width = 240; cv.height = 240;
+  const ctx = cv.getContext("2d");
+  let a0 = -Math.PI / 2;
+  data.forEach(([k, v], i) => {
+    const frac = v / grand, a1 = a0 + frac * 2 * Math.PI;
+    ctx.beginPath();
+    ctx.moveTo(120, 120);
+    ctx.arc(120, 120, 108, a0, a1);
+    ctx.closePath();
+    ctx.fillStyle = PALETTE[i % PALETTE.length];
+    ctx.fill();
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5; ctx.stroke();
+    a0 = a1;
+  });
+  const lg = document.createElement("div");
+  lg.className = "legend";
+  lg.innerHTML = data.map(([k, v], i) =>
+    '<div><span class="swatch" style="background:' + PALETTE[i % PALETTE.length] +
+    '"></span>' + esc(k) + " — " + fmtMeasure(m, v) + " (" +
+    (100 * v / grand).toFixed(1) + "%)</div>").join("");
+  wrap.append(cv, lg);
+  out.append(wrap);
+  if (rows.length > 9)
+    out.append(noteEl((rows.length - 8) + " smallest values grouped as “(others)”."));
+  if (m === "TurnOut")
+    out.append(noteEl("Pie shares of Turn Out are proportions of the summed percentages; the bar view is a more faithful display of a ratio measure."));
+}
+
+function noteEl(txt) {
+  const n = document.createElement("p");
+  n.className = "note";
+  n.textContent = txt;
+  return n;
+}
+
+function fmtMeasure(m, v) {
+  if (m === "TurnOut") return (v).toFixed(1) + "%";
+  return v >= 100000 ? Math.round(v / 1000) + "k" : v.toLocaleString();
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+}
+
+loadData().catch(e => {
+  const d = document.createElement("div");
+  d.className = "err";
+  d.textContent = "Could not load data: " + e.message +
+    " — make sure this page is served from the folder containing demo2026county.ndjson.";
+  $("cards").before(d);
+});
+</script>
+</body>
+</html>
