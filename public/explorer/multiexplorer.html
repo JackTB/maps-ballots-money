@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NC 2026 Voter Demographics by NC Senate District</title>
+<title>NC 2026 Voter Demographics</title>
 <style>
   body { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; margin: 0; background: #f5f5f7; color: #222; }
   header { background: #6d4aff; color: #fff; padding: 14px 24px; }
   header h1 { margin: 0; font-size: 20px; font-weight: 600; }
   header p { margin: 2px 0 0; font-size: 13px; opacity: .85; }
 
-  /* ---- global bar: Show + View + Measure + Add card ---- */
+  /* ---- global bar: Level + Show + View + Measure + Add card ---- */
   #globalbar { background: #fff; border-bottom: 1px solid #ddd; padding: 12px 24px;
                display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-end; }
   .ctl { display: flex; flex-direction: column; gap: 4px; }
@@ -71,11 +71,20 @@
 </head>
 <body>
 <header>
-  <h1>NC 2026 Voter Demographics by NC Senate District</h1>
-  <p>demo2026ncsenate &mdash; 42,589 district-level rows · compare NC Senate districts and filters side by side</p>
+  <h1 id="pageTitle">NC 2026 Voter Demographics by County</h1>
+  <p id="pageSub">Loading…</p>
 </header>
 
 <div id="globalbar">
+  <div class="ctl">
+    <label>Geographic level &mdash; applies to all cards</label>
+    <select id="geoLevel">
+      <option value="County" selected>County</option>
+      <option value="USHouse">US House</option>
+      <option value="NCSenate">NC Senate</option>
+      <option value="NCHouse">NC House</option>
+    </select>
+  </div>
   <div class="ctl">
     <label>Show (group by) &mdash; applies to all cards</label>
     <select id="groupBy">
@@ -113,7 +122,16 @@
 <script>
 "use strict";
 // ---------------------------------------------------------------------------
-// County-level comparison page. Data model — one object per row, NDJSON:
+// Comparison page. Data model — one object per row, NDJSON, one file per
+// geographic level:
+//
+//   Level      file                    main variable   UI wording
+//   County     demo2026county.ndjson   County          counties ("Cleveland County")
+//   USHouse    demo2026ushouse.ndjson  US_House        US House districts ("US House District 7")
+//   NCSenate   demo2026ncsenate.ndjson NC_Senate       NC Senate districts ("NC Senate District 12")
+//   NCHouse    demo2026nchouse.ndjson  NC_House        NC House districts ("NC House District 55")
+//
+// Row shape (classification fields + the level's geographic field):
 //   {"County":..,"AgeRange":..,"Gender":..,"Ethnicity":..,"Race":..,
 //    "Party":..,"Voters":..,"Registered":..}
 //
@@ -128,12 +146,15 @@
 //   (column order matches the user's example). No total row.
 //
 // Structure:
-//   - Global controls: "Show" (group by), View, and Measure apply to all
-//     cards. The Table view always shows all three measures, so the
-//     Measure picker only affects bar/pie (dimmed while Table is active).
-//   - Each card owns its own geographic scope (county) and classification
-//     filters; "Copy ⧉" copies the FILTERS ONLY (never county) to the
-//     other cards.
+//   - Global controls: Geographic level, "Show" (group by), View, and
+//     Measure apply to all cards. Changing the geographic level reloads the
+//     matching ndjson file and rebuilds the cards (a card's geographic
+//     selection belongs to the previous level, so it is reset).
+//   - The Table view always shows all three measures, so the Measure
+//     picker only affects bar/pie (dimmed while Table is active).
+//   - Each card owns its own geographic scope (one county/district or all)
+//     and classification filters; "Copy ⧉" copies the FILTERS ONLY (never
+//     the geographic selection) to the other cards.
 //   - Cards live in a CSS grid (repeat(auto-fill, minmax(340px, 1fr))), so
 //     they resize and reflow purely with viewport width.
 //   - Values are sorted by the group-by value (numeric-aware, so
@@ -142,37 +163,81 @@
 // MAP PLAN (future): add "Map" as a fourth global view button and a
 // renderMap(cardEl, state) function. Since each card's aggregation yields
 // {key -> {reg, vot}} for one scoped subset, a choropleth per card only
-// needs group rows by County AND the groupBy field (keyed county + "|"
-// + value) joined to a NC counties GeoJSON by name/FIPS. With a card
-// scoped to one county, the map would instead shade by category — nothing
-// in aggregate()/renderCard() needs to change.
+// needs group rows by the level's geographic field AND the groupBy field
+// (keyed geo + "|" + value) joined to a NC counties / districts GeoJSON by
+// name/FIPS. With a card scoped to one geo, the map would instead shade by
+// category — nothing in aggregate()/renderCard() needs to change.
 // ---------------------------------------------------------------------------
+
+const LEVELS = {
+  County: {
+    file: "demo2026county.ndjson", field: "County",
+    heading: "NC 2026 Voter Demographics by County",
+    label: "county", plural: "counties",
+    allLabel: "(All counties)",
+    display: v => v + " County"
+  },
+  USHouse: {
+    file: "demo2026ushouse.ndjson", field: "US_House",
+    heading: "NC 2026 Voter Demographics by US House District",
+    label: "US House district", plural: "US House districts",
+    allLabel: "(All US House districts)",
+    display: v => "US House District " + v
+  },
+  NCSenate: {
+    file: "demo2026ncsenate.ndjson", field: "NC_Senate",
+    heading: "NC 2026 Voter Demographics by NC Senate District",
+    label: "NC Senate district", plural: "NC Senate districts",
+    allLabel: "(All NC Senate districts)",
+    display: v => "NC Senate District " + v
+  },
+  NCHouse: {
+    file: "demo2026nchouse.ndjson", field: "NC_House",
+    heading: "NC 2026 Voter Demographics by NC House District",
+    label: "NC House district", plural: "NC House districts",
+    allLabel: "(All NC House districts)",
+    display: v => "NC House District " + v
+  }
+};
 
 const CLASS_FIELDS = ["Party", "AgeRange", "Gender", "Ethnicity", "Race"];
 const LABELS = { Party:"Party", AgeRange:"Age Range", Gender:"Gender",
-                 Ethnicity:"Ethnicity", Race:"Race", NC_Senate:"NC_Senate",
+                 Ethnicity:"Ethnicity", Race:"Race", County:"County",
+                 US_House:"US House", NC_Senate:"NC Senate", NC_House:"NC House",
                  Registered:"Registered", Voters:"Voters", TurnOut:"Turn Out" };
+let levelName = "County";
+const LEVEL = () => LEVELS[levelName];
 let ROWS = [];
 let view = "table";
 let cardSeq = 0;
 
 const $ = id => document.getElementById(id);
-const DISTRICTS = () => distinctSorted("ncsenate");
+const GEO_VALUES = () => distinctSorted(LEVEL().field);
 
 async function loadData() {
-  const r = await fetch("demo2026ncsenate.ndjson", { cache: "no-store" });
-  if (!r.ok) throw new Error("HTTP " + r.status);
-  ROWS = parseNdjson(await r.text());
+  const L = LEVEL();
+  $("pageTitle").textContent = L.heading;
+  $("pageSub").textContent = L.file + " — loading…";
+  $("foot").textContent = "";
+  $("cards").innerHTML = "";
+  const errEl = document.querySelector(".err");
+  if (errEl) errEl.remove();
+
+  const r = await fetch(L.file, { cache: "no-store" });
+  if (!r.ok) throw new Error("HTTP " + r.status + " loading " + L.file);
+  ROWS = parseNdjson(await r.text(), L.file);
   const reg = ROWS.reduce((s, r) => s + (r.Registered || 0), 0);
   const vot = ROWS.reduce((s, r) => s + r.Voters, 0);
-  $("foot").textContent = ROWS.length.toLocaleString() + " rows loaded · " +
+  $("pageSub").textContent = L.file + " — " + ROWS.length.toLocaleString() + " " +
+    L.label + "-level rows · compare " + L.plural + " and filters side by side";
+  $("foot").textContent = ROWS.length.toLocaleString() + " rows loaded from " + L.file + " · " +
     reg.toLocaleString() + " registered · " + vot.toLocaleString() + " voters (" +
     (reg ? (100 * vot / reg).toFixed(1) : "?") + "% turn out overall)";
-  bindGlobalControls();
+  cardSeq = 0;
   addCard(); // start with one card
 }
 
-function parseNdjson(text) {
+function parseNdjson(text, fileName) {
   const out = []; let bad = 0;
   for (const line of text.replace(/^\uFEFF/, "").split("\n")) {
     const s = line.trim();
@@ -181,8 +246,8 @@ function parseNdjson(text) {
       try { out.push(JSON.parse(s)); } catch (e) { bad++; }
     } else bad++;
   }
-  if (bad) console.warn("Skipped " + bad + " unparsable line(s)");
-  if (!out.length) throw new Error("no parsable rows in demo2026ncsenate.ndjson");
+  if (bad) console.warn("Skipped " + bad + " unparsable line(s) in " + fileName);
+  if (!out.length) throw new Error("no parsable rows in " + fileName);
   return out;
 }
 
@@ -192,7 +257,7 @@ function distinctSorted(field) {
   return [...s].sort(byValue);
 }
 
-/* alphabetical, numeric-aware: "18-25" < "26-40" < "66+" */
+/* alphabetical, numeric-aware: "18-25" < "26-40" < "66+", district "2" < "10" */
 function byValue(a, b) {
   return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
 }
@@ -200,6 +265,10 @@ function byValue(a, b) {
 /* ---------------- global controls ---------------- */
 
 function bindGlobalControls() {
+  $("geoLevel").addEventListener("change", () => {
+    levelName = $("geoLevel").value;
+    startLoad();
+  });
   $("groupBy").addEventListener("change", renderAllCards);
   $("measure").addEventListener("change", renderAllCards);
   $("btnTable").onclick = () => setView("table");
@@ -224,13 +293,14 @@ function renderAllCards() {
 /* ---------------- cards ---------------- */
 
 function addCard(copyFrom) {
+  const L = LEVEL();
   cardSeq++;
   const state = {
-    ncsenate: "",
+    geo: "",
     filters: {}
   };
   if (copyFrom) {
-    state.ncsenate = copyFrom.state.ncsenate;
+    state.geo = copyFrom.state.geo;
     state.filters = { ...copyFrom.state.filters };
   }
 
@@ -243,17 +313,18 @@ function addCard(copyFrom) {
   const title = document.createElement("span");
   title.className = "ctitle";
   title.textContent = "#" + cardSeq;
-  const ncsenateSel = document.createElement("select");
-  ncsenateSel.innerHTML = '<option value="">(All districts)</option>' +
-    DISTRICTS().map(c => '<option>' + esc(c) + '</option>').join("");
-  ncsenateSel.value = state.ncsenate;
-  ncsenateSel.addEventListener("change", () => { state.ncsenate = ncsenateSel.value; renderCard(card); });
+  const geoSel = document.createElement("select");
+  geoSel.title = "Geographic scope: " + L.label;
+  geoSel.innerHTML = '<option value="">' + esc(L.allLabel) + '</option>' +
+    GEO_VALUES().map(v => '<option value="' + esc(v) + '">' + esc(v) + '</option>').join("");
+  geoSel.value = state.geo;
+  geoSel.addEventListener("change", () => { state.geo = geoSel.value; renderCard(card); });
 
   const btns = document.createElement("span");
   btns.className = "headbtns";
   const cp = document.createElement("button");
   cp.className = "copyBtn";
-  cp.title = "Copy this card's filters (not Senate district) to all other cards";
+  cp.title = "Copy this card's filters (not geography) to all other cards";
   cp.textContent = "Copy ⧉";
   cp.onclick = () => copyToOthers(card);
   const rm = document.createElement("button");
@@ -265,7 +336,7 @@ function addCard(copyFrom) {
     if (!document.querySelector(".card")) addCard(); // never leave an empty grid
   };
   btns.append(cp, rm);
-  head.append(title, ncsenateSel, btns);
+  head.append(title, geoSel, btns);
 
   const fltRow = document.createElement("div");
   fltRow.className = "cardfilters";
@@ -293,7 +364,7 @@ function addCard(copyFrom) {
   return card;
 }
 
-/* copy this card's FILTERS (nc senate district is NOT copied) to every other card */
+/* copy this card's FILTERS (geography is NOT copied) to every other card */
 function copyToOthers(srcCard) {
   const src = srcCard.state;
   let n = 0;
@@ -309,7 +380,7 @@ function copyToOthers(srcCard) {
 
 /* set a card's dropdowns to reflect its (possibly copied) state */
 function syncCardControls(card) {
-  // classification filters only — the county dropdown stays as-is
+  // classification filters only — the geographic dropdown stays as-is
   card.querySelectorAll(".cardfilters select").forEach((sel, i) => {
     sel.value = card.state.filters[CLASS_FIELDS[i]] || "";
   });
@@ -329,13 +400,15 @@ function flashConfirmation(srcCard, n) {
 
 /* rows: [key, {reg, vot}] pairs sorted by group value */
 function aggregate(state) {
+  const L = LEVEL();
+  const geoField = L.field;
   const fld = $("groupBy").value;
   const totals = new Map();
   let sumReg = 0, sumVot = 0, exReg = 0, exVot = 0;
   for (const r of ROWS) {
     const reg = r.Registered || 0, vot = r.Voters || 0;
     sumReg += reg; sumVot += vot;
-    if (state.ncsenate && r.ncsenate !== state.ncsenate) { exReg += reg; exVot += vot; continue; }
+    if (state.geo && r[geoField] !== state.geo) { exReg += reg; exVot += vot; continue; }
     let ok = true;
     for (const f in state.filters) if (r[f] !== state.filters[f]) { ok = false; break; }
     if (!ok) { exReg += reg; exVot += vot; continue; }
@@ -366,13 +439,14 @@ function pct(v, base) {
 const PALETTE = ["#6d4aff","#3aa0ff","#f5a623","#e0433c","#43b97f","#9b59b6","#17a2a2","#777","#c2185b","#8d6e63","#546e7a","#c0ca33"];
 
 function renderCard(card) {
+  const L = LEVEL();
   const state = card.state;
   const out = card.querySelector(".cardout");
   const status = card.querySelector(".cardstatus");
   out.innerHTML = "";
 
   const { rows, field, reg, vot } = aggregate(state);
-  const where = state.ncsenate ? state.ncsenate + " Senate district" : "All districts";
+  const where = state.geo ? L.display(state.geo) : "All " + L.plural;
   const fltTxt = Object.keys(state.filters).map(f => LABELS[f] + "=" + state.filters[f]).join(", ");
   status.textContent = where + (fltTxt ? " · " + fltTxt : "") + " — " +
     reg.toLocaleString() + " registered · " + vot.toLocaleString() + " voters · " +
@@ -486,13 +560,20 @@ function esc(s) {
   return String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
 }
 
-loadData().catch(e => {
-  const d = document.createElement("div");
-  d.className = "err";
-  d.textContent = "Could not load data: " + e.message +
-    " — make sure this page is served from the folder containing demo2026ncsenate.ndjson.";
-  $("cards").before(d);
-});
+function startLoad() {
+  loadData().catch(e => {
+    $("pageSub").textContent = LEVEL().file + " — failed to load";
+    const d = document.createElement("div");
+    d.className = "err";
+    d.textContent = "Could not load data: " + e.message +
+      " — make sure this page is served from the folder containing " +
+      LEVEL().file + ".";
+    $("cards").before(d);
+  });
+}
+
+bindGlobalControls();
+startLoad();
 </script>
 </body>
 </html>
